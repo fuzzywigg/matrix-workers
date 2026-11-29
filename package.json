@@ -25,16 +25,16 @@
     "worker:check": "wrangler deploy --dry-run --outdir=.wrangler-dry-run"
   },
   "dependencies": {
-    "@cloudflare/workers-types": "^5.20261118.1",
-    "hono": "^4.13.19",
+    "@cloudflare/workers-types": "^5.20261125.1",
+    "hono": "^4.13.22",
     "uuid": "^14.0.3"
   },
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "^8.73.0",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.73.0",
     "eslint": "^9.39.5",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.1",
-    "wrangler": "^4.165.0"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.168.0"
   }
 }
