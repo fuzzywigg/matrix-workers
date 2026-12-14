@@ -1432,7 +1432,7 @@ app.post('/admin/api/users/:userId/login-token', requireAuth(), requireAdmin, as
   // Parse optional TTL from request body (default 10 minutes)
   let ttlMinutes = 10;
   try {
-    const body = await c.req.json();
+    const body = await c.req.json<{ ttl_minutes?: unknown }>();
     if (body.ttl_minutes && typeof body.ttl_minutes === 'number') {
       ttlMinutes = Math.min(Math.max(body.ttl_minutes, 1), 60); // 1-60 minutes
     }

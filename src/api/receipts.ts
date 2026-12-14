@@ -58,7 +58,7 @@ app.post('/_matrix/client/v3/rooms/:roomId/receipt/:receiptType/:eventId', requi
   // Parse optional body for thread_id
   let threadId: string | undefined;
   try {
-    const body = await c.req.json();
+    const body = await c.req.json<{ thread_id?: string }>();
     threadId = body.thread_id;
   } catch {
     // Body is optional

@@ -122,7 +122,9 @@ app.delete('/_matrix/client/v3/devices/:deviceId', requireAuth(), async (c) => {
   // Try to get auth from body for UIA
   let auth: { type?: string; password?: string; session?: string } | undefined;
   try {
-    const body = await c.req.json();
+    const body = await c.req.json<{
+      auth?: { type?: string; password?: string; session?: string };
+    }>();
     auth = body.auth;
   } catch {
     // No auth provided
