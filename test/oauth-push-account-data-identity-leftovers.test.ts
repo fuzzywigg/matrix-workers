@@ -8646,8 +8646,58 @@ describe('oauth identity leftovers oauth revoke introspect JWT soft after #151',
     );
     expect(res.status).toBe(200);
     const j = await oauthJson(res);
-    expect(j.active).toBe(true);
-    expect(j.sub).toBe(USER);
+    expect(j.active).toBe(false);
+    expect(j.sub).toBeUndefined();
+  });
+
+  it('introspect rejects forged JWT with attacker claims', async () => {
+    const header = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ alg: 'none' })));
+    const payload = base64UrlEncode(
+      new TextEncoder().encode(
+        JSON.stringify({
+          sub: '@attacker:example.com',
+          exp: Math.floor(NOW / 1000) + 3600,
+        })
+      )
+    );
+    const token = `${header}.${payload}.not-a-signature`;
+    const res = await oauthRequest(
+      '/oauth/introspect',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      },
+      makeOAuthEnv()
+    );
+    expect(res.status).toBe(200);
+    expect(await oauthJson(res)).toEqual({ active: false });
+  });
+
+  it('introspect rejects JWT with invalid signature', async () => {
+    const header = base64UrlEncode(
+      new TextEncoder().encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+    );
+    const payload = base64UrlEncode(
+      new TextEncoder().encode(
+        JSON.stringify({
+          sub: USER,
+          exp: Math.floor(NOW / 1000) + 3600,
+        })
+      )
+    );
+    const token = `${header}.${payload}.forged-signature`;
+    const res = await oauthRequest(
+      '/oauth/introspect',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      },
+      makeOAuthEnv()
+    );
+    expect(res.status).toBe(200);
+    expect(await oauthJson(res)).toEqual({ active: false });
   });
 
   it('introspect soft expired JWT inactive', async () => {
@@ -9883,8 +9933,7 @@ describe('oauth identity leftovers oauth revoke introspect uia soft round-4 afte
     );
     expect(res.status).toBe(200);
     const j = await oauthJson(res);
-    // Soft: no exp → active path still may succeed if decode works
-    expect(typeof j.active).toBe('boolean');
+    expect(j.active).toBe(false);
   });
 
   it('UIA GET soft missing session HTML', async () => {

@@ -1277,7 +1277,7 @@ describe('POST /oauth/introspect', () => {
     expect(await res.json()).toMatchObject({ error: 'invalid_request' });
   });
 
-  it('introspects active and expired JWTs', async () => {
+  it('rejects unsigned and expired JWTs as inactive', async () => {
     const active = fakeJwt({
       sub: USER_ID,
       client_id: 'c1',
@@ -1291,14 +1291,7 @@ describe('POST /oauth/introspect', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: active }),
     });
-    expect(await activeRes.json()).toMatchObject({
-      active: true,
-      sub: USER_ID,
-      client_id: 'c1',
-      token_type: 'Bearer',
-      scope: 'openid',
-      iss: `https://${SERVER}`,
-    });
+    expect(await activeRes.json()).toEqual({ active: false });
 
     const expired = fakeJwt({
       sub: USER_ID,
@@ -1315,7 +1308,7 @@ describe('POST /oauth/introspect', () => {
     ).toEqual({ active: false });
   });
 
-  it('uses azp as client_id when client_id claim absent', async () => {
+  it('does not trust azp claims from unsigned JWTs', async () => {
     const jwt = fakeJwt({
       sub: USER_ID,
       azp: 'azp-client',
@@ -1328,7 +1321,7 @@ describe('POST /oauth/introspect', () => {
         body: JSON.stringify({ token: jwt }),
       })
     ).json();
-    expect(body.client_id).toBe('azp-client');
+    expect(body).toEqual({ active: false });
   });
 
   it('falls through malformed JWT-shaped tokens to DB / inactive', async () => {
@@ -1382,6 +1375,36 @@ describe('POST /oauth/introspect', () => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ token: 'unknown-opaque' }),
+        })
+      ).json()
+    ).toEqual({ active: false });
+  });
+
+  it('rejects alg:none and forged JWT signatures as inactive', async () => {
+    const noneJwt = fakeJwt({
+      sub: '@attacker:example.com',
+      exp: Math.floor(NOW / 1000) + 3600,
+    });
+    expect(
+      await (
+        await request('/oauth/introspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: noneJwt }),
+        })
+      ).json()
+    ).toEqual({ active: false });
+
+    const forged = `${b64urlJson({ alg: 'HS256', typ: 'JWT' })}.${b64urlJson({
+      sub: USER_ID,
+      exp: Math.floor(NOW / 1000) + 3600,
+    })}.forged-signature`;
+    expect(
+      await (
+        await request('/oauth/introspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: forged }),
         })
       ).json()
     ).toEqual({ active: false });

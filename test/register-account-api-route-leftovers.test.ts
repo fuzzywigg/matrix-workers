@@ -3719,8 +3719,9 @@ describe('register leftovers dummy login after guest register', () => {
         ''
       )
     );
-    expect(dummy.status).toBe(200);
-    expect(dummy.body.user_id).toBe(userId);
+    expect(dummy.status).toBe(400);
+    expect(dummy.body.errcode).toBe('M_UNRECOGNIZED');
+    expect(dummy.body.access_token).toBeUndefined();
   });
 });
 

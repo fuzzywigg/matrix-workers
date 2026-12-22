@@ -1114,7 +1114,7 @@ describe('oauth introspect edges after #90', () => {
     vi.useRealTimers();
   });
 
-  it('treats JWT without exp as active (exp check is truthy-gated)', async () => {
+  it('treats unsigned JWT without exp as inactive', async () => {
     const jwt = fakeJwt({
       sub: USER_ID,
       client_id: 'c-no-exp',
@@ -1128,9 +1128,7 @@ describe('oauth introspect edges after #90', () => {
         body: JSON.stringify({ token: jwt }),
       })
     ).json();
-    expect(body.active).toBe(true);
-    expect(body.client_id).toBe('c-no-exp');
-    expect(body.exp).toBeUndefined();
+    expect(body).toEqual({ active: false });
   });
 
   it('falls through non-JWT (≠3 segments) to opaque DB lookup', async () => {
@@ -1177,7 +1175,7 @@ describe('oauth introspect edges after #90', () => {
     ).toEqual({ active: false });
   });
 
-  it('prefers client_id over azp when both present', async () => {
+  it('does not surface client_id or azp from unsigned JWTs', async () => {
     const jwt = fakeJwt({
       sub: USER_ID,
       client_id: 'primary',
@@ -1191,10 +1189,10 @@ describe('oauth introspect edges after #90', () => {
         body: JSON.stringify({ token: jwt }),
       })
     ).json();
-    expect(body.client_id).toBe('primary');
+    expect(body).toEqual({ active: false });
   });
 
-  it('exp exactly equal to now is still active (strict < check)', async () => {
+  it('unsigned JWT with exp equal to now is inactive', async () => {
     const exp = Math.floor(NOW / 1000);
     const jwt = fakeJwt({ sub: USER_ID, exp });
     const body = await (
@@ -1204,8 +1202,7 @@ describe('oauth introspect edges after #90', () => {
         body: JSON.stringify({ token: jwt }),
       })
     ).json();
-    expect(body.active).toBe(true);
-    expect(body.exp).toBe(exp);
+    expect(body).toEqual({ active: false });
   });
 });
 

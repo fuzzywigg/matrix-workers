@@ -369,7 +369,7 @@ function passwordLoginBody(
 }
 
 describe('login GET /login', () => {
-  it('lists password, token, and dummy flows', async () => {
+  it('lists password and token flows', async () => {
     const env = envFor(createLoginDb());
     const res = await request(env, '/_matrix/client/v3/login');
     expect(res.status).toBe(200);
@@ -377,9 +377,15 @@ describe('login GET /login', () => {
       flows: [
         { type: 'm.login.password' },
         { type: 'm.login.token' },
-        { type: 'm.login.dummy' },
       ],
     });
+  });
+
+  it('does not advertise m.login.dummy', async () => {
+    const env = envFor(createLoginDb());
+    const res = await request(env, '/_matrix/client/v3/login');
+    const flows = (res.body as { flows: { type: string }[] }).flows;
+    expect(flows.map((f) => f.type)).not.toContain('m.login.dummy');
   });
 });
 
@@ -813,7 +819,7 @@ describe('login POST /login — token flow', () => {
 });
 
 describe('login POST /login — dummy flow', () => {
-  it('rejects missing identifier', async () => {
+  it('rejects m.login.dummy as an unknown login type', async () => {
     const env = envFor(createLoginDb());
     const res = await request(
       env,
@@ -821,10 +827,13 @@ describe('login POST /login — dummy flow', () => {
       jsonInit('POST', { type: 'm.login.dummy' }, '')
     );
     expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ errcode: 'M_MISSING_PARAM' });
+    expect(res.body).toMatchObject({
+      errcode: 'M_UNRECOGNIZED',
+      error: expect.stringContaining('Unknown login type'),
+    });
   });
 
-  it('rejects unknown identifier type', async () => {
+  it('rejects unknown identifier type on dummy login', async () => {
     const env = envFor(createLoginDb());
     const res = await request(
       env,
@@ -842,7 +851,7 @@ describe('login POST /login — dummy flow', () => {
     expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
   });
 
-  it('logs in with localpart without password verification', async () => {
+  it('does not issue tokens for dummy login with localpart', async () => {
     const db = createLoginDb({
       users: new Map([
         [
@@ -869,11 +878,13 @@ describe('login POST /login — dummy flow', () => {
         ''
       )
     );
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ user_id: USER, device_id: DEVICE });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
+    expect(res.body).not.toHaveProperty('access_token');
+    expect(res.body).not.toHaveProperty('refresh_token');
   });
 
-  it('logs in with full MXID identifier', async () => {
+  it('does not issue tokens for dummy login with full MXID identifier', async () => {
     const db = createLoginDb({
       users: new Map([[USER, seedAlice()]]),
     });
@@ -891,8 +902,9 @@ describe('login POST /login — dummy flow', () => {
         ''
       )
     );
-    expect(res.status).toBe(200);
-    expect((res.body as { user_id: string }).user_id).toBe(USER);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
+    expect(res.body).not.toHaveProperty('access_token');
   });
 
   it('rejects dummy login for unknown user', async () => {
@@ -910,8 +922,8 @@ describe('login POST /login — dummy flow', () => {
         ''
       )
     );
-    expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ errcode: 'M_FORBIDDEN' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
   });
 });
 
@@ -1853,8 +1865,8 @@ describe('login TOKENMAXX edge leftovers after #101', () => {
         ''
       )
     );
-    expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ errcode: 'M_USER_DEACTIVATED' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
   });
 
   it('token login rejects when user missing after redeem', async () => {
@@ -2355,7 +2367,7 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
     expect((res.body as { user_id: string }).user_id).toBe(USER);
   });
 
-  it('lockout does not block m.login.dummy for the same user', async () => {
+  it('m.login.dummy is rejected even when the account is locked out', async () => {
     const sessions = mockKv({
       [`lockout:${USER}`]: JSON.stringify({
         attempts: 5,
@@ -2377,7 +2389,9 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
         ''
       )
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
+    expect(res.body).not.toHaveProperty('access_token');
   });
 
   it('lockout is keyed by resolved full MXID not localpart', async () => {
@@ -2542,7 +2556,7 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
 
   // ---------- dummy login edges ----------
 
-  it('dummy login rejects null identifier', async () => {
+  it('dummy login rejects null identifier as unknown login type', async () => {
     const env = envFor(createLoginDb({ users: new Map([[USER, seedAlice()]]) }));
     const res = await request(
       env,
@@ -2550,10 +2564,10 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
       jsonInit('POST', { type: 'm.login.dummy', identifier: null }, '')
     );
     expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ errcode: 'M_MISSING_PARAM' });
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
   });
 
-  it('dummy login with empty-string device_id generates one', async () => {
+  it('dummy login with empty-string device_id does not issue a session', async () => {
     const db = createLoginDb({ users: new Map([[USER, seedAlice()]]) });
     const env = envFor(db);
     const res = await request(
@@ -2569,11 +2583,12 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
         ''
       )
     );
-    expect(res.status).toBe(200);
-    expect((res.body as { device_id: string }).device_id).toBeTruthy();
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
+    expect(res.body).not.toHaveProperty('access_token');
   });
 
-  it('dummy login does not call verifyPassword', async () => {
+  it('dummy login is rejected without calling verifyPassword', async () => {
     const db = createLoginDb({ users: new Map([[USER, seedAlice()]]) });
     const env = envFor(db);
     vi.mocked(verifyPassword).mockClear();
@@ -2591,7 +2606,8 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
         ''
       )
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ errcode: 'M_UNRECOGNIZED' });
     expect(verifyPassword).not.toHaveBeenCalled();
   });
 
@@ -3301,7 +3317,7 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
 
   // ---------- GET /login shape ----------
 
-  it('GET /login returns exactly three flow types in order', async () => {
+  it('GET /login returns exactly two flow types in order', async () => {
     const env = envFor(createLoginDb());
     const res = await request(env, '/_matrix/client/v3/login');
     expect(res.status).toBe(200);
@@ -3309,7 +3325,6 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
     expect(flows.map((f) => f.type)).toEqual([
       'm.login.password',
       'm.login.token',
-      'm.login.dummy',
     ]);
     for (const f of flows) {
       expect(Object.keys(f)).toEqual(['type']);
@@ -3423,7 +3438,7 @@ describe('login TOKENMAXX edge leftovers after #124 devices', () => {
         status: 400,
       },
       { body: { type: 'm.login.token' }, errcode: 'M_MISSING_PARAM', status: 400 },
-      { body: { type: 'm.login.dummy' }, errcode: 'M_MISSING_PARAM', status: 400 },
+      { body: { type: 'm.login.dummy' }, errcode: 'M_UNRECOGNIZED', status: 400 },
     ];
     for (const c of cases) {
       const res = await request(

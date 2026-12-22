@@ -1341,11 +1341,14 @@ describe('quaternary oauth introspect inactive key-set ∥ active after #274 tip
         env
       ),
     ]);
-    const inactive = results.find((r) => r.body.active === false)!;
-    expect(inactive.body).toEqual({ active: false });
-    expect(Object.keys(inactive.body)).toEqual(['active']);
+    const inactives = results.filter((r) => r.body.active === false);
+    expect(inactives.length).toBe(2);
+    for (const inactive of inactives) {
+      expect(inactive.body).toEqual({ active: false });
+      expect(Object.keys(inactive.body)).toEqual(['active']);
+    }
     const actives = results.filter((r) => r.body.active === true);
-    expect(actives.length).toBe(2);
+    expect(actives.length).toBe(1);
     for (const a of actives) {
       expect(a.body).toMatchObject({ active: true, token_type: 'Bearer' });
       expect(Object.keys(a.body).length).toBeGreaterThan(1);
