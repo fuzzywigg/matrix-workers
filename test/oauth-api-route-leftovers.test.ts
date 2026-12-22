@@ -1453,7 +1453,7 @@ describe('oauth leftovers: POST /oauth/introspect', () => {
     });
   });
 
-  it('JWT active payload surfaces sub/client_id/azp/scope/iss/exp/iat', async () => {
+  it('unsigned JWT payload claims are not trusted', async () => {
     const env = makeEnv();
     const exp = Math.floor(NOW / 1000) + 3600;
     const jwt = fakeJwt({
@@ -1474,19 +1474,10 @@ describe('oauth leftovers: POST /oauth/introspect', () => {
       },
       env
     );
-    expect(await res.json()).toEqual({
-      active: true,
-      sub: USER_ID,
-      client_id: 'cid',
-      token_type: 'Bearer',
-      exp,
-      iat: Math.floor(NOW / 1000),
-      scope: 'openid',
-      iss: `https://${SERVER}/`,
-    });
+    expect(await res.json()).toEqual({ active: false });
   });
 
-  it('JWT uses azp when client_id absent; expired JWT → active:false', async () => {
+  it('unsigned JWT with azp and expired JWT both introspect inactive', async () => {
     const env = makeEnv();
     const azpOnly = fakeJwt({
       sub: USER_ID,
@@ -1502,7 +1493,7 @@ describe('oauth leftovers: POST /oauth/introspect', () => {
       },
       env
     );
-    expect(await azpRes.json()).toMatchObject({ active: true, client_id: 'from-azp' });
+    expect(await azpRes.json()).toEqual({ active: false });
 
     const expired = fakeJwt({
       sub: USER_ID,
@@ -1536,7 +1527,7 @@ describe('oauth leftovers: POST /oauth/introspect', () => {
     expect(await res.json()).toEqual({ active: false });
   });
 
-  it('exp === now remains active (strict <); exp 0 is falsy-gated as active', async () => {
+  it('unsigned JWTs with exp === now or exp 0 are inactive', async () => {
     const env = makeEnv();
     const nowSec = Math.floor(NOW / 1000);
     const eq = fakeJwt({ sub: 'x', exp: nowSec });
@@ -1552,7 +1543,7 @@ describe('oauth leftovers: POST /oauth/introspect', () => {
           env
         )
       ).json()
-    ).toMatchObject({ active: true });
+    ).toEqual({ active: false });
 
     const zeroExp = fakeJwt({ sub: 'x', exp: 0 });
     expect(
@@ -1567,7 +1558,7 @@ describe('oauth leftovers: POST /oauth/introspect', () => {
           env
         )
       ).json()
-    ).toMatchObject({ active: true });
+    ).toEqual({ active: false });
   });
 
   it('unsupported content-type → token required', async () => {
@@ -2485,13 +2476,7 @@ describe('oauth leftovers: introspect JWT claim optional fields', () => {
         env
       )
     ).json();
-    expect(body).toMatchObject({
-      active: true,
-      sub: USER_ID,
-      token_type: 'Bearer',
-    });
-    expect(body.client_id).toBeUndefined();
-    expect(body.exp).toBeUndefined();
+    expect(body).toEqual({ active: false });
   });
 });
 

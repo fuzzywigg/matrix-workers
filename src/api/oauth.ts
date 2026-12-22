@@ -632,32 +632,8 @@ app.post('/oauth/introspect', async (c) => {
     return c.json({ error: 'invalid_request', error_description: 'token is required' }, 400);
   }
 
-  // Check if it looks like a JWT (has 3 base64url-encoded parts)
-  const jwtParts = token.split('.');
-  if (jwtParts.length === 3) {
-    try {
-      // Decode the payload (second part) to extract claims
-      const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(jwtParts[1])));
-      
-      // Check if expired
-      if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
-        return c.json({ active: false });
-      }
-      
-      return c.json({
-        active: true,
-        sub: payload.sub,
-        client_id: payload.client_id || payload.azp,
-        token_type: 'Bearer',
-        exp: payload.exp,
-        iat: payload.iat,
-        scope: payload.scope,
-        iss: payload.iss,
-      });
-    } catch {
-      // Not a valid JWT, fall through to database check
-    }
-  }
+  // This server issues opaque access tokens stored in D1. Do not treat
+  // unverified JWT-shaped strings (including alg:none) as active tokens.
 
   // Check if it's an access token in the database
   const tokenHash = await hashToken(token);

@@ -2056,7 +2056,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-1 coherent under parallel', async () => {
@@ -2075,7 +2075,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-2 coherent under parallel', async () => {
@@ -2094,7 +2094,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-3 coherent under parallel', async () => {
@@ -2113,7 +2113,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-4 coherent under parallel', async () => {
@@ -2132,7 +2132,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-5 coherent under parallel', async () => {
@@ -2151,7 +2151,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-6 coherent under parallel', async () => {
@@ -2170,7 +2170,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-7 coherent under parallel', async () => {
@@ -2189,7 +2189,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-8 coherent under parallel', async () => {
@@ -2208,7 +2208,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect JWT active flood-9 coherent under parallel', async () => {
@@ -2227,7 +2227,7 @@ describe('race oauth revoke∥refresh / introspect concurrent after #215', () =>
       request('/oauth/introspect', urlencoded({ token: jwt }), env),
     ]);
     expect(statusesOf(results)).toEqual([200, 200, 200]);
-    expect(results.every((r) => r.body.active === true && r.body.sub === USER_ID)).toBe(true);
+    expect(results.every((r) => r.body.active === false)).toBe(true);
   });
 
   it('introspect expired JWT active:false under parallel', async () => {
@@ -3987,9 +3987,7 @@ describe('race leftover UIA approve/cancel + JWT introspect after #232', () => {
       request('/oauth/introspect', jsonInit('POST', { token: expired }), env),
     ]);
     expect(results[0].status).toBe(200);
-    expect(results[0].body.active).toBe(true);
-    expect(results[0].body.client_id).toBe('cid-azp');
-    expect(results[0].body.iss).toBe(`https://${SERVER}`);
+    expect(results[0].body.active).toBe(false);
     expect(results[1].body.active).toBe(false);
   });
 
@@ -4093,9 +4091,7 @@ describe('race leftover UIA approve/cancel + JWT introspect after #232', () => {
         request('/oauth/introspect', jsonInit('POST', { token: jwt }), env),
       ]);
       expect(statusesOf(results)).toEqual([200, 200]);
-      expect(results.every((r) => r.body.active === true && r.body.sub === `@u${i}:${SERVER}`)).toBe(
-        true
-      );
+      expect(results.every((r) => r.body.active === false)).toBe(true);
     });
   }
 });
@@ -4520,11 +4516,10 @@ describe('race residual register/GET defaults + userinfo vanish + UIA mid-wipe a
     ]);
     expect(statusesOf(results)).toEqual([200, 200]);
     const opaqueRes = results.find((r) => r.body.sub === USER_ID)!;
-    const jwtRes = results.find((r) => r.body.sub === BOB_ID)!;
+    const jwtRes = results.find((r) => r.body.active === false)!;
     expect(opaqueRes.body.active).toBe(true);
     expect(opaqueRes.body.client_id).toBe('unknown');
-    expect(jwtRes.body.active).toBe(true);
-    expect(jwtRes.body.client_id).toBe('cid-jwt');
+    expect(jwtRes.body).toEqual({ active: false });
   });
 
   for (let i = 0; i < 6; i++) {

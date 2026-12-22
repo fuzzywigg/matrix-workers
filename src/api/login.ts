@@ -36,9 +36,6 @@ app.get('/_matrix/client/v3/login', (c) => {
       {
         type: 'm.login.token',
       },
-      {
-        type: 'm.login.dummy',
-      },
     ],
   });
 });
@@ -144,23 +141,6 @@ app.post('/_matrix/client/v3/login', async (c) => {
     // Clear failed attempts on successful login
     if (lockoutData) {
       await c.env.SESSIONS.delete(lockoutKey);
-    }
-  } else if (type === 'm.login.dummy') {
-    // m.login.dummy is for UIA flows - requires identifier but no password verification
-    // Per Matrix spec, this "does nothing and never fails" but still needs a user identifier
-    if (!identifier) {
-      return Errors.missingParam('identifier').toResponse();
-    }
-
-    // Parse identifier
-    if (identifier.type === 'm.id.user') {
-      if (identifier.user.startsWith('@')) {
-        userId = identifier.user;
-      } else {
-        userId = formatUserId(identifier.user, c.env.SERVER_NAME);
-      }
-    } else {
-      return Errors.unrecognized('Unknown identifier type').toResponse();
     }
   } else {
     return Errors.unrecognized('Unknown login type').toResponse();

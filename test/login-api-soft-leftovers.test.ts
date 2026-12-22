@@ -397,7 +397,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -408,7 +407,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -419,7 +417,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -430,7 +427,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -441,7 +437,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -452,7 +447,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -463,7 +457,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -474,7 +467,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -485,7 +477,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -496,7 +487,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -507,7 +497,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 
@@ -518,7 +507,6 @@ describe('login soft leftovers GET /login flows shape after #142', () => {
     expect(body.flows).toEqual([
       { type: 'm.login.password' },
       { type: 'm.login.token' },
-      { type: 'm.login.dummy' },
     ]);
   });
 });
@@ -1066,262 +1054,26 @@ describe('login soft leftovers password success device_id soft flood after #142'
   });
 });
 
-describe('login soft leftovers dummy login success soft flood after #142', () => {
-
-  it('dummy login soft-0', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM0',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM0');
-  });
-
-  it('dummy login soft-1', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM1',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM1');
-  });
-
-  it('dummy login soft-2', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM2',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM2');
-  });
-
-  it('dummy login soft-3', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM3',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM3');
-  });
-
-  it('dummy login soft-4', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM4',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM4');
-  });
-
-  it('dummy login soft-5', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM5',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM5');
-  });
-
-  it('dummy login soft-6', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM6',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM6');
-  });
-
-  it('dummy login soft-7', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM7',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM7');
-  });
-
-  it('dummy login soft-8', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM8',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM8');
-  });
-
-  it('dummy login soft-9', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM9',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM9');
-  });
-
-  it('dummy login soft-10', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM10',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM10');
-  });
-
-  it('dummy login soft-11', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM11',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM11');
-  });
-
-  it('dummy login soft-12', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM12',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM12');
-  });
-
-  it('dummy login soft-13', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: '@alice:example.com' },
-        device_id: 'DUM13',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM13');
-  });
-
-  it('dummy login soft-14', async () => {
-    const db = createLoginDb({ users: aliceUser() });
-    const env = loginEnv(db);
-    const { status, body } = await loginRequest(
-      env,
-      '/_matrix/client/v3/login',
-      jsonInit('POST', {
-        type: 'm.login.dummy',
-        identifier: { type: 'm.id.user', user: 'alice' },
-        device_id: 'DUM14',
-      }, '')
-    );
-    expect(status).toBe(200);
-    expect(body.user_id).toBe(USER);
-    expect(body.device_id).toBe('DUM14');
-  });
+describe('login soft leftovers dummy login rejection soft flood after #142', () => {
+  for (let i = 0; i < 15; i++) {
+    it(`dummy login soft-${i}`, async () => {
+      const db = createLoginDb({ users: aliceUser() });
+      const env = loginEnv(db);
+      const user = i % 2 === 0 ? 'alice' : '@alice:example.com';
+      const { status, body } = await loginRequest(
+        env,
+        '/_matrix/client/v3/login',
+        jsonInit('POST', {
+          type: 'm.login.dummy',
+          identifier: { type: 'm.id.user', user },
+          device_id: `DUM${i}`,
+        }, '')
+      );
+      expect(status).toBe(400);
+      expect(body.errcode).toBe('M_UNRECOGNIZED');
+      expect(body.access_token).toBeUndefined();
+    });
+  }
 });
 
 describe('login soft leftovers refresh rotation TTL soft flood after #142', () => {

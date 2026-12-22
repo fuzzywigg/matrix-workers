@@ -472,21 +472,6 @@ function seedRefresh(sessions: RaceKv, refresh: string, patch: Record<string, un
   return token;
 }
 
-function base64UrlEncode(data: Uint8Array): string {
-  return btoa(String.fromCharCode(...data))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
-
-function b64urlJson(obj: unknown): string {
-  return base64UrlEncode(new TextEncoder().encode(JSON.stringify(obj)));
-}
-
-function fakeJwt(payload: Record<string, unknown>): string {
-  return `${b64urlJson({ alg: 'none', typ: 'JWT' })}.${b64urlJson(payload)}.sig`;
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -1160,15 +1145,10 @@ describe('quinary oauth revoke/introspect token is required after #277/#276 tip'
       created_at: NOW,
     });
     const env = makeEnv({ cache, sessions, db });
-    const jwt = fakeJwt({
-      sub: USER_ID,
-      exp: Math.floor(NOW / 1000) + 3600,
-      iat: Math.floor(NOW / 1000),
-    });
     const results = await Promise.all([
       request('/oauth/revoke', jsonInit('POST', {}), env),
       request('/oauth/introspect', jsonInit('POST', {}), env),
-      request('/oauth/introspect', jsonInit('POST', { token: jwt }), env),
+      request('/oauth/introspect', jsonInit('POST', { token: 'opaque-active' }), env),
       request('/oauth/revoke', jsonInit('POST', { token: 'missing-rt' }), env),
     ]);
     const required = results.filter(
@@ -1182,16 +1162,18 @@ describe('quinary oauth revoke/introspect token is required after #277/#276 tip'
 
   for (let i = 0; i < 12; i++) {
     it(`token is required revoke/introspect flood-${i}`, async () => {
-      const env = makeEnv({ cache: mockKv(), sessions: mockKv(), db: aliceDb() });
-      const jwt = fakeJwt({
-        sub: USER_ID,
-        exp: Math.floor(NOW / 1000) + 3600,
-        iat: Math.floor(NOW / 1000),
+      const db = aliceDb();
+      const tok = `opaque-flood-${i}`;
+      db.tokensByHash.set(await hashToken(tok), {
+        user_id: USER_ID,
+        device_id: 'DEVICEA',
+        created_at: NOW,
       });
+      const env = makeEnv({ cache: mockKv(), sessions: mockKv(), db });
       const path = i % 2 === 0 ? '/oauth/revoke' : '/oauth/introspect';
       const results = await Promise.all([
         request(path, jsonInit('POST', {}), env),
-        request('/oauth/introspect', jsonInit('POST', { token: jwt }), env),
+        request('/oauth/introspect', jsonInit('POST', { token: tok }), env),
       ]);
       expect(results.find((r) => r.status === 400)!.body).toEqual({
         error: 'invalid_request',
