@@ -1227,6 +1227,184 @@ describe('PUT /_matrix/federation/v1/send/:txnId', () => {
     expect(status).toBe(200);
     expect((body as { pdus: Record<string, unknown> }).pdus['$ok2']).toEqual({});
   });
+
+  it('rejects PDUs that omit signatures and records accepted = 0', async () => {
+    const db = seedBasicRoom({
+      rooms: [{ room_id: ROOM, room_version: '2', is_public: 1, created_at: 1 }],
+    });
+    const { status, body } = await req('PUT', '/_matrix/federation/v1/send/txn-nosig', makeEnv(db), {
+      pdus: [
+        {
+          event_id: '$nosig',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'unsigned' },
+        },
+      ],
+    });
+    expect(status).toBe(200);
+    expect((body as { pdus: Record<string, { error: string }> }).pdus['$nosig'].error).toMatch(
+      /without valid signature/
+    );
+    expect(verifyRemoteSignature).not.toHaveBeenCalled();
+    const nosigInsert = db.inserts.find(
+      (ins) =>
+        String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+        ins.args[0] === '$nosig'
+    );
+    expect(nosigInsert).toBeTruthy();
+    expect(String(nosigInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 0, ?)');
+    expect(nosigInsert!.args).toContain('PDU from origin server without valid signature');
+    expect(db.events.has('$nosig')).toBe(false);
+  });
+
+  it('rejects PDUs with empty or non-object signatures and records accepted = 0', async () => {
+    const db = seedBasicRoom({
+      rooms: [{ room_id: ROOM, room_version: '2', is_public: 1, created_at: 1 }],
+    });
+    const { status, body } = await req('PUT', '/_matrix/federation/v1/send/txn-emptysig', makeEnv(db), {
+      pdus: [
+        {
+          event_id: '$emptysig',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'empty' },
+          signatures: {},
+        },
+        {
+          event_id: '$nullsig',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'null' },
+          signatures: null,
+        },
+        {
+          event_id: '$arrsig',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'array' },
+          signatures: [],
+        },
+      ],
+    });
+    expect(status).toBe(200);
+    const pdus = (body as { pdus: Record<string, { error: string }> }).pdus;
+    for (const eventId of ['$emptysig', '$nullsig', '$arrsig']) {
+      expect(pdus[eventId].error).toMatch(/without valid signature/);
+      const sigInsert = db.inserts.find(
+        (ins) =>
+          String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+          ins.args[0] === eventId
+      );
+      expect(sigInsert).toBeTruthy();
+      expect(String(sigInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 0, ?)');
+      expect(sigInsert!.args).toContain('PDU from origin server without valid signature');
+      expect(db.events.has(eventId)).toBe(false);
+    }
+  });
+
+  it('accepts a valid signed PDU and records accepted = 1', async () => {
+    verifyRemoteSignature.mockResolvedValue(true);
+    checkEventAuth.mockReturnValue({ allowed: true });
+    const db = seedBasicRoom({
+      rooms: [{ room_id: ROOM, room_version: '2', is_public: 1, created_at: 1 }],
+    });
+    const { status, body } = await req('PUT', '/_matrix/federation/v1/send/txn-signed-ok', makeEnv(db), {
+      pdus: [
+        {
+          event_id: '$signedok',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'signed' },
+          signatures: { [FED_ORIGIN]: { 'ed25519:1': 'sig' } },
+        },
+      ],
+    });
+    expect(status).toBe(200);
+    expect((body as { pdus: Record<string, unknown> }).pdus['$signedok']).toEqual({});
+    expect(verifyRemoteSignature).toHaveBeenCalled();
+    const signedInsert = db.inserts.find(
+      (ins) =>
+        String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+        ins.args[0] === '$signedok'
+    );
+    expect(signedInsert).toBeTruthy();
+    expect(String(signedInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 1, NULL)');
+    expect(db.events.has('$signedok')).toBe(true);
+  });
+
+  it('rejects PDUs when getRoomState throws and records accepted = 0', async () => {
+    verifyRemoteSignature.mockResolvedValue(true);
+    getRoomState.mockRejectedValue(new Error('state load failed'));
+    const db = seedBasicRoom({
+      rooms: [{ room_id: ROOM, room_version: '2', is_public: 1, created_at: 1 }],
+    });
+    const { status, body } = await req('PUT', '/_matrix/federation/v1/send/txn-state-throw', makeEnv(db), {
+      pdus: [
+        {
+          event_id: '$statethrow',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'x' },
+          signatures: { [FED_ORIGIN]: { 'ed25519:1': 'sig' } },
+        },
+      ],
+    });
+    expect(status).toBe(200);
+    expect((body as { pdus: Record<string, { error: string }> }).pdus['$statethrow'].error).toBe(
+      'Event authorization check failed'
+    );
+    const stateInsert = db.inserts.find(
+      (ins) =>
+        String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+        ins.args[0] === '$statethrow'
+    );
+    expect(stateInsert).toBeTruthy();
+    expect(String(stateInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 0, ?)');
+    expect(stateInsert!.args).toContain('Event authorization check failed');
+    expect(db.events.has('$statethrow')).toBe(false);
+  });
+
+  it('rejects PDUs when checkEventAuth throws and records accepted = 0', async () => {
+    verifyRemoteSignature.mockResolvedValue(true);
+    checkEventAuth.mockImplementation(() => {
+      throw new Error('auth boom');
+    });
+    const db = seedBasicRoom({
+      rooms: [{ room_id: ROOM, room_version: '2', is_public: 1, created_at: 1 }],
+    });
+    const { status, body } = await req('PUT', '/_matrix/federation/v1/send/txn-auth-throw', makeEnv(db), {
+      pdus: [
+        {
+          event_id: '$auththrow',
+          room_id: ROOM,
+          sender: REMOTE_USER,
+          type: 'm.room.message',
+          content: { body: 'x' },
+          signatures: { [FED_ORIGIN]: { 'ed25519:1': 'sig' } },
+        },
+      ],
+    });
+    expect(status).toBe(200);
+    expect((body as { pdus: Record<string, { error: string }> }).pdus['$auththrow'].error).toBe(
+      'Event authorization check failed'
+    );
+    const authInsert = db.inserts.find(
+      (ins) =>
+        String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+        ins.args[0] === '$auththrow'
+    );
+    expect(authInsert).toBeTruthy();
+    expect(String(authInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 0, ?)');
+    expect(authInsert!.args).toContain('Event authorization check failed');
+    expect(db.events.has('$auththrow')).toBe(false);
+  });
 });
 
 describe('event / state / state_ids / event_auth', () => {

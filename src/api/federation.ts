@@ -570,13 +570,19 @@ app.put('/_matrix/federation/v1/send/:txnId', async (c) => {
         continue;
       }
 
-      // Verify PDU signatures
-      if (pdu.signatures) {
-        let signatureValid = false;
+      // Verify PDU signatures. Every incoming PDU must carry a valid
+      // signature from its originating server. Missing, empty, or
+      // non-object `signatures` is a rejection, same as an invalid signature.
+      let signatureValid = false;
+      if (pdu.signatures && typeof pdu.signatures === 'object' && !Array.isArray(pdu.signatures)) {
         const signatories = Object.keys(pdu.signatures);
 
         for (const signatory of signatories) {
-          const keyIds = Object.keys(pdu.signatures[signatory]);
+          const keyMap = pdu.signatures[signatory];
+          if (!keyMap || typeof keyMap !== 'object') {
+            continue;
+          }
+          const keyIds = Object.keys(keyMap);
           for (const keyId of keyIds) {
             try {
               const isValid = await verifyRemoteSignature(
@@ -596,20 +602,20 @@ app.put('/_matrix/federation/v1/send/:txnId', async (c) => {
           }
           if (signatureValid) break;
         }
+      }
 
-        if (!signatureValid) {
-          // Reject ALL PDUs with invalid signatures, regardless of origin.
-          // A PDU from the sending server's own origin must still be properly signed.
-          const reason = pduOrigin !== origin
-            ? 'Third-party PDU without valid signature'
-            : 'PDU from origin server without valid signature';
-          pduResults[eventId] = { error: reason };
-          await c.env.DB.prepare(
-            `INSERT OR REPLACE INTO processed_pdus (event_id, origin, room_id, processed_at, accepted, rejection_reason)
-             VALUES (?, ?, ?, ?, 0, ?)`
-          ).bind(eventId, pduOrigin, roomId, Date.now(), reason).run();
-          continue;
-        }
+      if (!signatureValid) {
+        // Reject ALL PDUs with missing or invalid signatures, regardless of origin.
+        // A PDU from the sending server's own origin must still be properly signed.
+        const reason = pduOrigin !== origin
+          ? 'Third-party PDU without valid signature'
+          : 'PDU from origin server without valid signature';
+        pduResults[eventId] = { error: reason };
+        await c.env.DB.prepare(
+          `INSERT OR REPLACE INTO processed_pdus (event_id, origin, room_id, processed_at, accepted, rejection_reason)
+           VALUES (?, ?, ?, ?, 0, ?)`
+        ).bind(eventId, pduOrigin, roomId, Date.now(), reason).run();
+        continue;
       }
 
       // Check if the room exists locally — needed before the content-hash
@@ -692,7 +698,14 @@ app.put('/_matrix/federation/v1/send/:txnId', async (c) => {
             continue;
           }
         } catch (authErr) {
-          console.warn(`[federation] Auth check failed for ${eventId}, accepting anyway:`, authErr);
+          console.warn(`[federation] Auth check failed for ${eventId}:`, authErr);
+          const reason = 'Event authorization check failed';
+          pduResults[eventId] = { error: reason };
+          await c.env.DB.prepare(
+            `INSERT OR REPLACE INTO processed_pdus (event_id, origin, room_id, processed_at, accepted, rejection_reason)
+             VALUES (?, ?, ?, ?, 0, ?)`
+          ).bind(eventId, pduOrigin, roomId, Date.now(), reason).run();
+          continue;
         }
       }
 
