@@ -171,7 +171,7 @@ function createMediaDb(
                 args as never
               );
 
-              if (sql.includes('SELECT content_type, filename FROM media WHERE media_id = ?')) {
+              if (sql.includes('SELECT content_type, filename, quarantined FROM media WHERE media_id = ?')) {
                 const mediaId = args[0] as string;
                 const row = rows.find((r) => r.media_id === mediaId);
                 if (!row) return null;

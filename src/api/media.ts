@@ -74,6 +74,31 @@ export function addMediaSecurityHeaders(headers: Headers): void {
   headers.set('X-Frame-Options', 'DENY');
 }
 
+/** Local media metadata used by download and thumbnail handlers. */
+export type LocalMediaMetadata = {
+  content_type: string;
+  filename: string | null;
+  quarantined: number | null;
+};
+
+/** Load local media metadata, including the admin quarantine flag. */
+export async function loadLocalMediaMetadata(
+  db: D1Database,
+  mediaId: string
+): Promise<LocalMediaMetadata | null> {
+  return db
+    .prepare(`SELECT content_type, filename, quarantined FROM media WHERE media_id = ?`)
+    .bind(mediaId)
+    .first<LocalMediaMetadata>();
+}
+
+/** True when an admin has quarantined this media object. */
+export function isMediaQuarantined(
+  metadata: { quarantined?: number | null } | null | undefined
+): boolean {
+  return Number(metadata?.quarantined) === 1;
+}
+
 // Helper to decode HTML entities (only decode once to prevent double-decoding attacks)
 /** Exported for unit tests. */
 export function decodeHtmlEntities(text: string): string {
@@ -229,16 +254,16 @@ app.get('/_matrix/media/v3/download/:serverName/:mediaId', async (c) => {
     return Errors.notFound('Remote media not supported').toResponse();
   }
 
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
+  if (isMediaQuarantined(metadata)) {
+    return Errors.notFound('Media not found').toResponse();
+  }
+
   // Get from R2
   const object = await c.env.MEDIA.get(mediaId);
   if (!object) {
     return Errors.notFound('Media not found').toResponse();
   }
-
-  // Get metadata
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type, filename FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string; filename: string | null }>();
 
   const headers = new Headers();
   headers.set('Content-Type', metadata?.content_type || 'application/octet-stream');
@@ -262,16 +287,16 @@ app.get('/_matrix/media/v3/download/:serverName/:mediaId/:filename', async (c) =
     return Errors.notFound('Remote media not supported').toResponse();
   }
 
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
+  if (isMediaQuarantined(metadata)) {
+    return Errors.notFound('Media not found').toResponse();
+  }
+
   // Get from R2
   const object = await c.env.MEDIA.get(mediaId);
   if (!object) {
     return Errors.notFound('Media not found').toResponse();
   }
-
-  // Get metadata
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string }>();
 
   const headers = new Headers();
   headers.set('Content-Type', metadata?.content_type || 'application/octet-stream');
@@ -296,11 +321,9 @@ app.get('/_matrix/media/v3/thumbnail/:serverName/:mediaId', async (c) => {
   }
 
   // Get media metadata
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string }>();
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
 
-  if (!metadata) {
+  if (!metadata || isMediaQuarantined(metadata)) {
     return Errors.notFound('Media not found').toResponse();
   }
 
@@ -622,14 +645,15 @@ app.get('/_matrix/client/v1/media/download/:serverName/:mediaId', requireAuth(),
     return Errors.notFound('Remote media not supported').toResponse();
   }
 
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
+  if (isMediaQuarantined(metadata)) {
+    return Errors.notFound('Media not found').toResponse();
+  }
+
   const object = await c.env.MEDIA.get(mediaId);
   if (!object) {
     return Errors.notFound('Media not found').toResponse();
   }
-
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type, filename FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string; filename: string | null }>();
 
   const headers = new Headers();
   headers.set('Content-Type', metadata?.content_type || 'application/octet-stream');
@@ -652,14 +676,15 @@ app.get('/_matrix/client/v1/media/download/:serverName/:mediaId/:filename', requ
     return Errors.notFound('Remote media not supported').toResponse();
   }
 
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
+  if (isMediaQuarantined(metadata)) {
+    return Errors.notFound('Media not found').toResponse();
+  }
+
   const object = await c.env.MEDIA.get(mediaId);
   if (!object) {
     return Errors.notFound('Media not found').toResponse();
   }
-
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string }>();
 
   const headers = new Headers();
   headers.set('Content-Type', metadata?.content_type || 'application/octet-stream');
@@ -683,11 +708,9 @@ app.get('/_matrix/client/v1/media/thumbnail/:serverName/:mediaId', requireAuth()
   }
 
   // Get media metadata
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string }>();
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
 
-  if (!metadata) {
+  if (!metadata || isMediaQuarantined(metadata)) {
     return Errors.notFound('Media not found').toResponse();
   }
 
