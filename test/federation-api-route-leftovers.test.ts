@@ -3209,7 +3209,7 @@ describe('soft send content-hash / prev-rejected / origin-sig leftover flood aft
   }
 
   for (let i = 0; i < 8; i++) {
-    it(`checkEventAuth throw accepts soft-${i}`, async () => {
+    it(`checkEventAuth throw rejects soft-${i}`, async () => {
       verifyRemoteSignature.mockResolvedValue(true);
       verifyContentHash.mockResolvedValue(true);
       checkEventAuth.mockImplementation(() => {
@@ -3233,14 +3233,18 @@ describe('soft send content-hash / prev-rejected / origin-sig leftover flood aft
         ],
       });
       expect(status).toBe(200);
-      expect((body as { pdus: Record<string, unknown> }).pdus[eid]).toEqual({});
-      expect(
-        db.inserts.some(
-          (ins) =>
-            String(ins.sql).includes('processed_pdus') &&
-            String(ins.sql).includes('1, NULL')
-        )
-      ).toBe(true);
+      expect((body as { pdus: Record<string, { error: string }> }).pdus[eid].error).toBe(
+        'Event authorization check failed'
+      );
+      const pduInsert = db.inserts.find(
+        (ins) =>
+          String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+          ins.args[0] === eid
+      );
+      expect(pduInsert).toBeTruthy();
+      expect(String(pduInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 0, ?)');
+      expect(pduInsert!.args).toContain('Event authorization check failed');
+      expect(db.events.has(eid)).toBe(false);
     });
   }
 });
