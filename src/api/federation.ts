@@ -14,6 +14,7 @@ import { validateUrl } from '../utils/url-validator';
 import { checkEventAuth } from '../services/event-auth';
 import { getRoomState } from '../services/database';
 import { resolveState } from '../services/state-resolution';
+import { isMediaQuarantined, loadLocalMediaMetadata } from './media';
 
 // Supported room versions (v1-v12 per Matrix Spec v1.17)
 const SUPPORTED_ROOM_VERSIONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
@@ -2773,16 +2774,16 @@ app.put('/_matrix/federation/v1/send_knock/:roomId/:eventId', async (c) => {
 app.get('/_matrix/federation/v1/media/download/:mediaId', async (c) => {
   const mediaId = c.req.param('mediaId');
 
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
+  if (isMediaQuarantined(metadata)) {
+    return Errors.notFound('Media not found').toResponse();
+  }
+
   // Get media from R2
   const object = await c.env.MEDIA.get(mediaId);
   if (!object) {
     return Errors.notFound('Media not found').toResponse();
   }
-
-  // Get metadata from D1
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type, filename FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string; filename: string | null }>();
 
   const headers = new Headers();
   headers.set('Content-Type', metadata?.content_type || 'application/octet-stream');
@@ -2802,11 +2803,9 @@ app.get('/_matrix/federation/v1/media/thumbnail/:mediaId', async (c) => {
   const method = c.req.query('method') || 'scale';
 
   // Get media metadata
-  const metadata = await c.env.DB.prepare(
-    `SELECT content_type FROM media WHERE media_id = ?`
-  ).bind(mediaId).first<{ content_type: string }>();
+  const metadata = await loadLocalMediaMetadata(c.env.DB, mediaId);
 
-  if (!metadata) {
+  if (!metadata || isMediaQuarantined(metadata)) {
     return Errors.notFound('Media not found').toResponse();
   }
 
