@@ -2316,7 +2316,7 @@ describe('race residual send hash∥prev-rejected after #252', () => {
     );
   });
 
-  it('origin-sig∥auth-throw accept isolation', async () => {
+  it('origin-sig∥auth-throw reject isolation', async () => {
     const db = createFedDb({
       rooms: [{ room_id: ROOM, room_version: '10', is_public: 1, created_at: 1 }],
     });
@@ -2326,7 +2326,7 @@ describe('race residual send hash∥prev-rejected after #252', () => {
     checkEventAuth.mockImplementation(() => {
       throw new Error('auth-race');
     });
-    const [sig, accept] = await Promise.all([
+    const [sig, authThrow] = await Promise.all([
       req('PUT', '/_matrix/federation/v1/send/txn-race-sig', env, {
         pdus: [
           {
@@ -2354,11 +2354,21 @@ describe('race residual send hash∥prev-rejected after #252', () => {
       }),
     ]);
     expect(sig.status).toBe(200);
-    expect(accept.status).toBe(200);
+    expect(authThrow.status).toBe(200);
     expect((sig.body as { pdus: Record<string, { error: string }> }).pdus['$racesig'].error).toBe(
       'PDU from origin server without valid signature'
     );
-    expect((accept.body as { pdus: Record<string, unknown> }).pdus['$raceaccept']).toEqual({});
+    expect((authThrow.body as { pdus: Record<string, { error: string }> }).pdus['$raceaccept'].error).toBe(
+      'Event authorization check failed'
+    );
+    const raceInsert = db.inserts.find(
+      (ins) =>
+        String(ins.sql).includes('INSERT OR REPLACE INTO processed_pdus') &&
+        ins.args[0] === '$raceaccept'
+    );
+    expect(raceInsert).toBeTruthy();
+    expect(String(raceInsert!.sql)).toContain('VALUES (?, ?, ?, ?, 0, ?)');
+    expect(raceInsert!.args).toContain('Event authorization check failed');
   });
 
   for (let i = 0; i < 8; i++) {
