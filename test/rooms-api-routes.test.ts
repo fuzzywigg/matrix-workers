@@ -2179,12 +2179,67 @@ describe('GET room_summary (MSC3266)', () => {
       ],
       memberCount: 3,
     });
-    const { status } = await request(
+    const { status, body } = await request(
       `/_matrix/client/v1/room_summary/${ROOM_ENC}`,
       {},
       db
     );
     expect(status).toBe(404);
+    expect(body).toMatchObject({ errcode: 'M_NOT_FOUND' });
+  });
+
+  it('hides private invite-only rooms from authenticated non-members', async () => {
+    const token = 'outsider-token';
+    const tokenHash = await hashToken(token);
+    const db = createSqlDb({
+      roomRows: [{ room_id: ROOM, room_version: '10', is_public: 0 }],
+      summaryState: [
+        {
+          event_type: 'm.room.join_rules',
+          content: JSON.stringify({ join_rule: 'invite' }),
+        },
+        {
+          event_type: 'm.room.name',
+          content: JSON.stringify({ name: 'Secret Room' }),
+        },
+      ],
+      memberCount: 3,
+      accessTokens: [{ token_hash: tokenHash, user_id: USER }],
+      tokenMembership: null,
+    });
+    const { status, body } = await request(
+      `/_matrix/client/v1/room_summary/${ROOM_ENC}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      db
+    );
+    expect(status).toBe(404);
+    expect(body).toMatchObject({ errcode: 'M_NOT_FOUND' });
+    expect(body).not.toMatchObject({ name: 'Secret Room' });
+  });
+
+  it('hides private invite-only rooms from users who left or were banned', async () => {
+    const token = 'left-token';
+    const tokenHash = await hashToken(token);
+    for (const membership of ['leave', 'ban'] as const) {
+      const db = createSqlDb({
+        roomRows: [{ room_id: ROOM, room_version: '10', is_public: 0 }],
+        summaryState: [
+          {
+            event_type: 'm.room.join_rules',
+            content: JSON.stringify({ join_rule: 'invite' }),
+          },
+        ],
+        accessTokens: [{ token_hash: tokenHash, user_id: USER }],
+        tokenMembership: { membership },
+      });
+      const { status, body } = await request(
+        `/_matrix/client/v1/room_summary/${ROOM_ENC}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        db
+      );
+      expect(status).toBe(404);
+      expect(body).toMatchObject({ errcode: 'M_NOT_FOUND' });
+    }
   });
 
   it('returns public room summary fields from state', async () => {
@@ -2267,6 +2322,92 @@ describe('GET room_summary (MSC3266)', () => {
       room_id: ROOM,
       membership: 'join',
     });
+  });
+
+  it('returns private invite-only summaries to invited or knocked members', async () => {
+    const token = 'pending-member-token';
+    const tokenHash = await hashToken(token);
+    for (const membership of ['invite', 'knock'] as const) {
+      const db = createSqlDb({
+        roomRows: [{ room_id: ROOM, room_version: '10', is_public: 0 }],
+        memberCount: 1,
+        summaryState: [
+          {
+            event_type: 'm.room.join_rules',
+            content: JSON.stringify({ join_rule: 'invite' }),
+          },
+          {
+            event_type: 'm.room.name',
+            content: JSON.stringify({ name: 'Invited Room' }),
+          },
+        ],
+        accessTokens: [{ token_hash: tokenHash, user_id: USER }],
+        tokenMembership: { membership },
+      });
+      const { status, body } = await request(
+        `/_matrix/client/v1/room_summary/${ROOM_ENC}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        db
+      );
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        room_id: ROOM,
+        membership,
+        name: 'Invited Room',
+      });
+    }
+  });
+
+  it('lets authenticated non-members summarize public, knock, and world_readable rooms', async () => {
+    const token = 'preview-token';
+    const tokenHash = await hashToken(token);
+    const cases: Array<{
+      is_public: number;
+      join_rule: string;
+      history_visibility?: string;
+    }> = [
+      { is_public: 1, join_rule: 'public' },
+      { is_public: 0, join_rule: 'knock' },
+      { is_public: 0, join_rule: 'knock_restricted' },
+      { is_public: 0, join_rule: 'invite', history_visibility: 'world_readable' },
+    ];
+
+    for (const roomCase of cases) {
+      const summaryState = [
+        {
+          event_type: 'm.room.join_rules',
+          content: JSON.stringify({ join_rule: roomCase.join_rule }),
+        },
+      ];
+      if (roomCase.history_visibility) {
+        summaryState.push({
+          event_type: 'm.room.history_visibility',
+          content: JSON.stringify({
+            history_visibility: roomCase.history_visibility,
+          }),
+        });
+      }
+      const db = createSqlDb({
+        roomRows: [
+          { room_id: ROOM, room_version: '10', is_public: roomCase.is_public },
+        ],
+        memberCount: 2,
+        summaryState,
+        accessTokens: [{ token_hash: tokenHash, user_id: USER }],
+        tokenMembership: null,
+      });
+      const { status, body } = await request(
+        `/_matrix/client/v1/room_summary/${ROOM_ENC}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        db
+      );
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        room_id: ROOM,
+        membership: 'leave',
+        join_rule: roomCase.join_rule,
+      });
+    }
   });
 
   it('allows knock rooms to be summarized anonymously when not public', async () => {

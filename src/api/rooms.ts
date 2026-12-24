@@ -2000,8 +2000,16 @@ app.get('/_matrix/client/v1/room_summary/:roomIdOrAlias', async (c) => {
   }
 
   // Check if room summary is allowed based on join rules
-  // For non-public rooms, only show summary if user is a member or if world_readable
-  if (!room.is_public && !worldReadable && !response.membership) {
+  // For non-public rooms, only show summary if the caller is an active member
+  // (join/invite/knock) or the room is world_readable / publicly previewable.
+  // Authenticated non-members are stored as membership 'leave', which is truthy
+  // and must not bypass this guard (MSC3266).
+  const membershipState = typeof response.membership === 'string' ? response.membership : undefined;
+  const hasRoomAccess =
+    membershipState === 'join' ||
+    membershipState === 'invite' ||
+    membershipState === 'knock';
+  if (!room.is_public && !worldReadable && !hasRoomAccess) {
     // Don't reveal room existence for private rooms to non-members
     if (!['public', 'knock', 'knock_restricted'].includes(joinRule)) {
       return Errors.notFound('Room not found').toResponse();
