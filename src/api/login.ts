@@ -26,6 +26,27 @@ import { requireAuth, extractAccessToken } from '../middleware/auth';
 
 const app = new Hono<AppEnv>();
 
+// Match AdminDurableObject: registration stays enabled unless the stored flag is false.
+// Missing ADMIN (partial test env) preserves that default. A present but unreadable
+// admin config fails closed so a disabled toggle cannot be bypassed.
+async function isPublicRegistrationEnabled(env: AppEnv['Bindings']): Promise<boolean> {
+  if (!env.ADMIN) {
+    return true;
+  }
+
+  try {
+    const adminDO = env.ADMIN.get(env.ADMIN.idFromName('global'));
+    const response = await adminDO.fetch('http://internal/config');
+    if (!response.ok) {
+      return false;
+    }
+    const config = await response.json() as { registration_enabled?: boolean };
+    return config.registration_enabled !== false;
+  } catch {
+    return false;
+  }
+}
+
 // GET /_matrix/client/v3/login - Get supported login flows
 app.get('/_matrix/client/v3/login', (c) => {
   return c.json({
@@ -326,6 +347,10 @@ app.post('/_matrix/client/v3/register', async (c) => {
     inhibit_login,
     auth,
   } = body;
+
+  if (!(await isPublicRegistrationEnabled(c.env))) {
+    return Errors.forbidden('Registration is disabled').toResponse();
+  }
 
   // Check registration kind
   const kind = c.req.query('kind') || 'user';
