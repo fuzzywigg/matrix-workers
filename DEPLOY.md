@@ -62,12 +62,14 @@ npm run db:migrate
 This applies `migrations/schema.sql` (the base schema) to your remote D1 database. The numbered migration files (`migrations/002_*.sql` … `migrations/019_*.sql`) are **not** applied by this script — apply them in order afterwards:
 
 ```bash
-for f in $(ls migrations/0*.sql | sort); do
-  npx wrangler d1 execute matrix-db --remote --file="$f"
-done
+bash scripts/apply-numbered-migrations.sh --remote matrix-db
 ```
 
-(Note: two files share the `005` prefix and two share `017` — the loop above runs all of them.)
+The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql`. That file is a duplicate of `migrations/018_room_memberships_unique.sql` (the 017→018 renumber copied it instead of moving it). Both run `ALTER TABLE account_data ADD COLUMN version`, which SQLite rejects the second time, so a naive `ls migrations/0*.sql` loop stops before `019_admin_audit_log.sql`.
+
+Two files still share the `005` prefix (`005_idp_providers.sql`, `005_server_config.sql`) and both run. If this database already applied leftover `017_room_memberships_unique.sql`, the helper skips `018` when `account_data.version` already exists, then applies `019`.
+
+Do not edit already-landed files under `migrations/`. Apply numbered migrations once on a fresh database. Existing databases that already have `account_data.version` should skip `018` and apply any remaining files through `019`.
 
 ## Step 5: Set Required Secrets
 

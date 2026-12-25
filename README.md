@@ -275,7 +275,7 @@ npm run test
 # Apply migrations/schema.sql only (local; not 002–019)
 npm run db:migrate:local
 ```
-Numbered files `migrations/002_*.sql` … `migrations/019_*.sql` are separate — see `DEPLOY.md` / `scripts/setup.sh`.
+Numbered files `migrations/002_*.sql` … `migrations/019_*.sql` are separate — see `DEPLOY.md` / `scripts/apply-numbered-migrations.sh`.
 
 ## Cloudflare Bindings
 

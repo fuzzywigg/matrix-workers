@@ -18,7 +18,7 @@ npm run worker:check     # wrangler deploy --dry-run (bundle without upload)
 npm run db:migrate       # Apply migrations/schema.sql only (remote; not 002–019)
 npm run db:migrate:local # Apply migrations/schema.sql only (local; not 002–019)
 ```
-Numbered files `migrations/002_*.sql` … `migrations/019_*.sql` are separate — see `DEPLOY.md` / `scripts/setup.sh`.
+Numbered files `migrations/002_*.sql` … `migrations/019_*.sql` are separate — see `DEPLOY.md` / `scripts/apply-numbered-migrations.sh`.
 
 ## Architecture
 
@@ -35,7 +35,7 @@ Numbered files `migrations/002_*.sql` … `migrations/019_*.sql` are separate �
 - `src/types/` — `env.ts` (Cloudflare bindings), `matrix.ts` (PDU/event types).
 - `src/utils/` — `crypto.ts` (hashing/signing), `ids.ts` (Matrix ID generation), `errors.ts` (MatrixApiError + Errors factory).
 - `src/admin/dashboard.ts` — Embedded admin web UI at `/admin`.
-- `migrations/` — D1 schema files (schema.sql + numbered migrations 002–019). Two files share the `005_` prefix (`005_idp_providers.sql`, `005_server_config.sql`) and two share the `017_` prefix (`017_query_optimization_and_size_limits.sql`, `017_room_memberships_unique.sql`); do not renumber existing files in place (see `DEPLOY.md`).
+- `migrations/` — D1 schema files (schema.sql + numbered migrations 002–019). Two files share the `005_` prefix (`005_idp_providers.sql`, `005_server_config.sql`) and two share the `017_` prefix (`017_query_optimization_and_size_limits.sql`, leftover `017_room_memberships_unique.sql`). Do not renumber or edit landed migration files in place. Apply numbered migrations with `scripts/apply-numbered-migrations.sh`, which skips the leftover `017_room_memberships_unique.sql` duplicate of `018_room_memberships_unique.sql` (see `DEPLOY.md`).
 
 **Storage bindings (defined in `wrangler.jsonc`):**
 - D1 `matrix-db` (binding `DB`) — Relational data (users, rooms, events, memberships, etc.)
