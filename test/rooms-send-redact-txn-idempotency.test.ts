@@ -76,7 +76,7 @@ type TxnRow = {
   response: string | null;
 };
 
-function createTxnDb() {
+function createTxnDb(opts: { failComplete?: boolean } = {}) {
   const rows = new Map<string, TxnRow>();
   const updates: Array<{ sql: string; args: unknown[] }> = [];
 
@@ -109,6 +109,9 @@ function createTxnDb() {
                 const existing = rows.get(key);
                 const onConflictNothing =
                   sql.includes('ON CONFLICT') && sql.includes('DO NOTHING');
+                if (opts.failComplete && sql.includes('DO UPDATE')) {
+                  throw new Error('transaction complete failed');
+                }
                 if (existing && onConflictNothing) {
                   return { success: true, meta: { changes: 0 } };
                 }
@@ -196,7 +199,14 @@ async function request(path: string, init: RequestInit, db: SqlDb) {
   };
   const res = await rooms.request(`http://localhost${path}`, init, envFor(db), execCtx as never);
   const text = await res.text();
-  const body = text ? JSON.parse(text) : null;
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
   return { status: res.status, body };
 }
 
@@ -438,5 +448,56 @@ describe('txnId scope', () => {
     expect(bob.status).toBe(200);
     expect(alice.body).not.toEqual(bob.body);
     expect(storeEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not treat a to-device txnId as a completed room send', async () => {
+    const db = createTxnDb();
+    db.rows.set(`${USER}\0shared-txn`, {
+      user_id: USER,
+      txn_id: 'shared-txn',
+      event_id: null,
+      response: '{}',
+    });
+
+    const res = await request(
+      `/_matrix/client/v3/rooms/${ROOM_ENC}/send/m.room.message/shared-txn`,
+      jsonInit({ msgtype: 'm.text', body: 'room message' }),
+      db
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ event_id: '$evt1:example.com' });
+    expect(storeEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('claim cleanup', () => {
+  it('releases a send claim when event preparation fails so a retry can succeed', async () => {
+    const db = createTxnDb();
+    getStateEvent.mockRejectedValueOnce(new Error('state lookup failed'));
+    const path = `/_matrix/client/v3/rooms/${ROOM_ENC}/send/m.room.message/txn-prep`;
+    const body = { msgtype: 'm.text', body: 'retry me' };
+
+    const failed = await request(path, jsonInit(body), db);
+    expect(failed.status).toBe(500);
+
+    const retry = await request(path, jsonInit(body), db);
+    expect(retry.status).toBe(200);
+    expect(retry.body).toEqual({ event_id: expect.stringMatching(/^\$evt\d+:example\.com$/) });
+    expect(storeEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not store a second send event if completing the transaction fails after storeEvent', async () => {
+    const db = createTxnDb({ failComplete: true });
+    const path = `/_matrix/client/v3/rooms/${ROOM_ENC}/send/m.room.message/txn-complete`;
+    const body = { msgtype: 'm.text', body: 'once' };
+
+    const first = await request(path, jsonInit(body), db);
+    expect(first.status).toBe(500);
+    expect(storeEvent).toHaveBeenCalledTimes(1);
+
+    const retry = await request(path, jsonInit(body), db);
+    expect(storeEvent).toHaveBeenCalledTimes(1);
+    expect(retry.status).toBeGreaterThanOrEqual(500);
   });
 });

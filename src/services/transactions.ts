@@ -19,6 +19,29 @@ export interface TransactionResult {
 }
 
 /**
+ * Namespace room send transaction IDs so they cannot collide with
+ * `/sendToDevice` rows that store the raw client txnId.
+ */
+export function roomSendTransactionId(
+  roomId: string,
+  eventType: string,
+  txnId: string
+): string {
+  return `room.send:${roomId}:${eventType}:${txnId}`;
+}
+
+/**
+ * Namespace room redaction transaction IDs separately from send and to-device.
+ */
+export function roomRedactTransactionId(
+  roomId: string,
+  targetEventId: string,
+  txnId: string
+): string {
+  return `room.redact:${roomId}:${targetEventId}:${txnId}`;
+}
+
+/**
  * Check if a transaction has already been processed
  * Returns the cached result if found, null otherwise
  */
