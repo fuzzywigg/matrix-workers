@@ -72,12 +72,10 @@ npx wrangler login
 
 # Run base schema, then numbered migrations 002–019 in order
 npx wrangler d1 execute YOUR_DB_NAME --remote --file=migrations/schema.sql
-for f in $(ls migrations/0*.sql | sort); do
-  npx wrangler d1 execute YOUR_DB_NAME --remote --file="$f"
-done
+bash scripts/apply-numbered-migrations.sh --remote YOUR_DB_NAME
 ```
 
-(Note: two files share the `005` prefix and two share `017` — the loop runs all of them. Stopping at `008_*` leaves later tables such as appservice, FTS, and admin audit missing.)
+The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql` (duplicate of `018_room_memberships_unique.sql`). Two files still share the `005` prefix and both run. Stopping at `008_*` leaves later tables such as appservice, FTS, and admin audit missing. If `account_data.version` already exists, the helper applies only `019` so earlier `ADD COLUMN` migrations are not replayed.
 
 
 #### 3. Configure Custom Domain
@@ -322,12 +320,10 @@ Apply all migrations to your D1 database:
 
 # Base schema, then numbered migrations 002–019 in order
 npx wrangler d1 execute my-matrix-db --remote --file=migrations/schema.sql
-for f in $(ls migrations/0*.sql | sort); do
-  npx wrangler d1 execute my-matrix-db --remote --file="$f"
-done
+bash scripts/apply-numbered-migrations.sh --remote my-matrix-db
 ```
 
-(Note: two files share the `005` prefix and two share `017` — the loop runs all of them. The tree currently includes files through `019_admin_audit_log.sql`; an explicit list that stops at `008_*` is incomplete.)
+The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql` (duplicate of `018_room_memberships_unique.sql`). Two files still share the `005` prefix and both run. The tree currently includes files through `019_admin_audit_log.sql`; an explicit list that stops at `008_*` is incomplete. If `account_data.version` already exists, the helper applies only `019` so earlier `ADD COLUMN` migrations are not replayed.
 
 Each migration should complete with "success": true.
 
