@@ -37,8 +37,8 @@ function numberedMigrationFiles(): string[] {
     .sort();
 }
 
-function documentedMigrationFiles(): string[] {
-  const listed = execFileSync('bash', ['scripts/list-numbered-migrations.sh'], {
+function documentedMigrationFiles(args: string[] = []): string[] {
+  const listed = execFileSync('bash', ['scripts/plan-numbered-migrations.sh', ...args], {
     cwd: ROOT,
     encoding: 'utf8',
   });
@@ -122,7 +122,7 @@ describe('documented numbered D1 migrations (#470)', () => {
     db.close();
   });
 
-  it('lets a database that already applied leftover 017 skip 018 and still apply 019', () => {
+  it('lets a database that already applied leftover 017 skip replay and still apply 019', () => {
     const { db } = openFreshDb();
     applySqlFile(db, 'migrations/schema.sql');
 
@@ -134,11 +134,18 @@ describe('documented numbered D1 migrations (#470)', () => {
     }
 
     expect(columnNames(db, 'account_data')).toContain('version');
+    expect(columnNames(db, 'server_keys')).toContain('private_key_jwk');
     expect(tableExists(db, 'admin_audit_log')).toBe(false);
 
-    // Documented recovery for existing DBs: leftover 017 already added
-    // version, so 018 is skipped and 019 is applied.
-    applySqlFile(db, `migrations/${AUDIT_LOG_019}`);
+    expect(() => applySqlFile(db, 'migrations/007_secure_server_keys.sql')).toThrow(
+      /duplicate column name: private_key_jwk/i,
+    );
+
+    const remaining = documentedMigrationFiles(['--version-exists']);
+    expect(remaining).toEqual([AUDIT_LOG_019]);
+    for (const name of remaining) {
+      applySqlFile(db, `migrations/${name}`);
+    }
 
     expect(columnNames(db, 'account_data')).toContain('version');
     expect(tableExists(db, 'admin_audit_log')).toBe(true);

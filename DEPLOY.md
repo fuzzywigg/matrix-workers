@@ -67,9 +67,13 @@ bash scripts/apply-numbered-migrations.sh --remote matrix-db
 
 The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql`. That file is a duplicate of `migrations/018_room_memberships_unique.sql` (the 017→018 renumber copied it instead of moving it). Both run `ALTER TABLE account_data ADD COLUMN version`, which SQLite rejects the second time, so a naive `ls migrations/0*.sql` loop stops before `019_admin_audit_log.sql`.
 
-Two files still share the `005` prefix (`005_idp_providers.sql`, `005_server_config.sql`) and both run. If this database already applied leftover `017_room_memberships_unique.sql`, the helper skips `018` when `account_data.version` already exists, then applies `019`.
+Two files still share the `005` prefix (`005_idp_providers.sql`, `005_server_config.sql`) and both run. If this database already applied leftover `017_room_memberships_unique.sql`, `account_data.version` already exists. Replaying the full numbered list would fail earlier non-idempotent `ADD COLUMN` statements such as `007_secure_server_keys.sql`, so the helper applies only `019` in that case.
 
-Do not edit already-landed files under `migrations/`. Apply numbered migrations once on a fresh database. Existing databases that already have `account_data.version` should skip `018` and apply any remaining files through `019`.
+Do not edit already-landed files under `migrations/`. Apply numbered migrations once on a fresh database. To resume from a specific file:
+
+```bash
+bash scripts/apply-numbered-migrations.sh --remote --from migrations/019_admin_audit_log.sql matrix-db
+```
 
 ## Step 5: Set Required Secrets
 

@@ -75,7 +75,7 @@ npx wrangler d1 execute YOUR_DB_NAME --remote --file=migrations/schema.sql
 bash scripts/apply-numbered-migrations.sh --remote YOUR_DB_NAME
 ```
 
-The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql` (duplicate of `018_room_memberships_unique.sql`). Two files still share the `005` prefix and both run. Stopping at `008_*` leaves later tables such as appservice, FTS, and admin audit missing. If `account_data.version` already exists, `018` is skipped and `019` still runs.
+The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql` (duplicate of `018_room_memberships_unique.sql`). Two files still share the `005` prefix and both run. Stopping at `008_*` leaves later tables such as appservice, FTS, and admin audit missing. If `account_data.version` already exists, the helper applies only `019` so earlier `ADD COLUMN` migrations are not replayed.
 
 
 #### 3. Configure Custom Domain
@@ -323,7 +323,7 @@ npx wrangler d1 execute my-matrix-db --remote --file=migrations/schema.sql
 bash scripts/apply-numbered-migrations.sh --remote my-matrix-db
 ```
 
-The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql` (duplicate of `018_room_memberships_unique.sql`). Two files still share the `005` prefix and both run. The tree currently includes files through `019_admin_audit_log.sql`; an explicit list that stops at `008_*` is incomplete. If `account_data.version` already exists, `018` is skipped and `019` still runs.
+The helper applies every `migrations/0*.sql` file in sorted order, except leftover `migrations/017_room_memberships_unique.sql` (duplicate of `018_room_memberships_unique.sql`). Two files still share the `005` prefix and both run. The tree currently includes files through `019_admin_audit_log.sql`; an explicit list that stops at `008_*` is incomplete. If `account_data.version` already exists, the helper applies only `019` so earlier `ADD COLUMN` migrations are not replayed.
 
 Each migration should complete with "success": true.
 
