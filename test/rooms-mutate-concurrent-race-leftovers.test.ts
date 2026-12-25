@@ -189,6 +189,11 @@ function createSqlDb(opts: DbOpts = {}) {
   const deletes: SqlCall[] = [];
   const selects: SqlCall[] = [];
   const batches: unknown[][] = [];
+  const transactions = new Map<
+    string,
+    { event_id: string | null; response: string | null }
+  >();
+  const txnKey = (userId: string, txnId: string) => `${userId}\0${txnId}`;
   let selectBarrier = opts.selectBarrier;
   let runBarrier = opts.runBarrier;
   const selectWaiters = { list: [] as Array<() => void> };
@@ -244,6 +249,12 @@ function createSqlDb(opts: DbOpts = {}) {
                 return (lastEvent ? { event_id: lastEvent.event_id } : null) as T;
               }
 
+              if (sql.includes('FROM transaction_ids') && sql.includes('SELECT')) {
+                const [userId, txnId] = args as [string, string];
+                const row = transactions.get(txnKey(userId, txnId));
+                return (row ?? null) as T;
+              }
+
               return null as T;
             },
             async all<T>() {
@@ -262,6 +273,25 @@ function createSqlDb(opts: DbOpts = {}) {
               );
               if (sql.trimStart().startsWith('INSERT')) {
                 inserts.push({ sql, args });
+                if (sql.includes('INSERT INTO transaction_ids')) {
+                  const userId = args[0] as string;
+                  const txnId = args[1] as string;
+                  const key = txnKey(userId, txnId);
+                  const existing = transactions.get(key);
+                  if (existing && sql.includes('DO NOTHING')) {
+                    return { success: true, meta: { changes: 0 } };
+                  }
+                  const eventId =
+                    args.length >= 3
+                      ? ((args[2] as string | null) ?? existing?.event_id ?? null)
+                      : (existing?.event_id ?? null);
+                  const response =
+                    args.length >= 4
+                      ? ((args[3] as string | null) ?? existing?.response ?? null)
+                      : (existing?.response ?? null);
+                  transactions.set(key, { event_id: eventId, response });
+                  return { success: true, meta: { changes: existing ? 0 : 1 } };
+                }
                 if (sql.includes('room_knocks')) {
                   knocks.push({
                     room_id: args[0] as string,
@@ -272,6 +302,18 @@ function createSqlDb(opts: DbOpts = {}) {
                 updates.push({ sql, args });
               } else if (sql.trimStart().startsWith('DELETE')) {
                 deletes.push({ sql, args });
+                if (sql.includes('DELETE FROM transaction_ids')) {
+                  const [userId, txnId] = args as [string, string];
+                  const key = txnKey(userId, txnId);
+                  const existing = transactions.get(key);
+                  if (
+                    existing &&
+                    existing.event_id == null &&
+                    existing.response == null
+                  ) {
+                    transactions.delete(key);
+                  }
+                }
                 if (sql.includes('DELETE FROM room_memberships')) {
                   const [roomId, userId] = args as string[];
                   const idx = membershipRows.findIndex(
@@ -5876,14 +5918,6 @@ describe('race send∥redact and redact∥redact after #191', () => {
     const i = 0;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -5892,21 +5926,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #1`, async () => {
     const i = 1;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -5915,21 +5942,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #2`, async () => {
     const i = 2;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -5938,21 +5958,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #3`, async () => {
     const i = 3;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -5961,21 +5974,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #4`, async () => {
     const i = 4;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -5984,21 +5990,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #5`, async () => {
     const i = 5;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6007,21 +6006,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #6`, async () => {
     const i = 6;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6030,21 +6022,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #7`, async () => {
     const i = 7;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6053,21 +6038,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #8`, async () => {
     const i = 8;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6076,21 +6054,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #9`, async () => {
     const i = 9;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6099,21 +6070,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #10`, async () => {
     const i = 10;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6122,21 +6086,14 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
   it(`send∥send same txnId isolation #11`, async () => {
     const i = 11;
     seedLocalRoom();
     getMembership.mockResolvedValue(joinMembership());
-    const waiters = { list: [] as Array<() => void> };
-    let barrier: FnBarrier | undefined = { count: 2 };
-    storeEvent.mockImplementation(async () => {
-      await withFnBarrier(barrier, waiters, () => {
-        barrier = undefined;
-      });
-      return 1;
-    });
     const db = createSqlDb();
     const path = '/_matrix/client/v3/rooms/' + ROOM_ENC + '/send/m.room.message/' + TXN + i;
     const [a, b] = await Promise.all([
@@ -6145,7 +6102,8 @@ describe('race send∥redact and redact∥redact after #191', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(storeEvent.mock.calls.length).toBe(2);
+    expect(a.body).toEqual(b.body);
+    expect(storeEvent.mock.calls.length).toBe(1);
   });
 
 });

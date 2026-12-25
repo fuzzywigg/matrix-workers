@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  acquireTransaction,
   checkTransactionIdempotency,
+  claimTransaction,
   cleanupOldTransactions,
+  getCompletedTransaction,
   getTransaction,
+  releaseTransaction,
   storeTransaction,
+  transactionResponseBody,
   withIdempotency,
 } from '../src/services/transactions';
 
@@ -311,5 +316,90 @@ describe('transactions cleanup clock boundaries TOKENMAXX after #60', () => {
     } as TxnRow & { created_at: number });
     expect(await cleanupOldTransactions(db, DAY_MS)).toBe(0);
     expect(db.store.size).toBe(1);
+  });
+});
+
+function createClaimDb() {
+  const store = new Map<string, TxnRow>();
+  return {
+    store,
+    prepare(sql: string) {
+      return {
+        bind(...args: unknown[]) {
+          return {
+            async first<T>() {
+              if (sql.includes('SELECT')) {
+                const [userId, txnId] = args as [string, string];
+                const row = store.get(`${userId}:${txnId}`);
+                return (row as T) ?? null;
+              }
+              return null;
+            },
+            async run() {
+              if (sql.includes('INSERT INTO transaction_ids')) {
+                const [userId, txnId] = args as [string, string];
+                const key = `${userId}:${txnId}`;
+                if (store.has(key) && sql.includes('DO NOTHING')) {
+                  return { meta: { changes: 0 } };
+                }
+                const existing = store.get(key);
+                store.set(key, {
+                  event_id:
+                    args.length >= 3
+                      ? ((args[2] as string | null) ?? existing?.event_id ?? null)
+                      : (existing?.event_id ?? null),
+                  response:
+                    args.length >= 4
+                      ? ((args[3] as string | null) ?? existing?.response ?? null)
+                      : (existing?.response ?? null),
+                });
+                return { meta: { changes: existing ? 0 : 1 } };
+              }
+              if (sql.includes('DELETE FROM transaction_ids')) {
+                const [userId, txnId] = args as [string, string];
+                const key = `${userId}:${txnId}`;
+                const existing = store.get(key);
+                if (existing && existing.event_id == null && existing.response == null) {
+                  store.delete(key);
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              }
+              return { meta: { changes: 0 } };
+            },
+          };
+        },
+      };
+    },
+  } as unknown as D1Database & { store: Map<string, TxnRow> };
+}
+
+describe('claimTransaction / acquireTransaction', () => {
+  it('lets only the first claim win for the same user and txnId', async () => {
+    const db = createClaimDb();
+    expect(await claimTransaction(db, '@u:ex.com', 't1')).toBe(true);
+    expect(await claimTransaction(db, '@u:ex.com', 't1')).toBe(false);
+    expect(await getCompletedTransaction(db, '@u:ex.com', 't1')).toBeNull();
+  });
+
+  it('replays a completed transaction instead of claiming again', async () => {
+    const db = createClaimDb();
+    expect(await claimTransaction(db, '@u:ex.com', 't1')).toBe(true);
+    await storeTransaction(db, '@u:ex.com', 't1', '$ev', { event_id: '$ev' });
+    expect(await acquireTransaction(db, '@u:ex.com', 't1')).toEqual({
+      status: 'replay',
+      result: { eventId: '$ev', response: { event_id: '$ev' } },
+    });
+    expect(transactionResponseBody({ eventId: '$ev', response: { event_id: '$ev' } })).toEqual({
+      event_id: '$ev',
+    });
+  });
+
+  it('releases an in-flight claim so a retry can proceed', async () => {
+    const db = createClaimDb();
+    expect(await claimTransaction(db, '@u:ex.com', 't1')).toBe(true);
+    await releaseTransaction(db, '@u:ex.com', 't1');
+    expect(await getTransaction(db, '@u:ex.com', 't1')).toBeNull();
+    expect(await claimTransaction(db, '@u:ex.com', 't1')).toBe(true);
   });
 });

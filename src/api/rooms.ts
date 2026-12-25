@@ -28,6 +28,13 @@ import {
   notifyUsersOfEvent,
   validateEventSize,
 } from '../services/database';
+import {
+  acquireTransaction,
+  getCompletedTransaction,
+  releaseTransaction,
+  storeTransaction,
+  transactionResponseBody,
+} from '../services/transactions';
 import type { JoinResult } from '../workflows';
 
 const app = new Hono<AppEnv>();
@@ -1094,6 +1101,11 @@ app.put('/_matrix/client/v3/rooms/:roomId/send/:eventType/:txnId', requireAuth()
   const eventType = c.req.param('eventType');
   const txnId = c.req.param('txnId');
 
+  const completed = await getCompletedTransaction(c.env.DB, userId, txnId);
+  if (completed) {
+    return c.json(transactionResponseBody(completed));
+  }
+
   // Check membership
   const membership = await getMembership(c.env.DB, roomId, userId);
   if (!membership || membership.membership !== 'join') {
@@ -1105,6 +1117,18 @@ app.put('/_matrix/client/v3/rooms/:roomId/send/:eventType/:txnId', requireAuth()
     content = await c.req.json();
   } catch {
     return Errors.badJson().toResponse();
+  }
+
+  const acquired = await acquireTransaction(c.env.DB, userId, txnId);
+  switch (acquired.status) {
+    case 'replay':
+      return c.json(transactionResponseBody(acquired.result));
+    case 'claimed':
+      break;
+    default: {
+      const _exhaustive: never = acquired;
+      throw new Error(`Unhandled transaction acquire status: ${JSON.stringify(_exhaustive)}`);
+    }
   }
 
   const eventId = await generateEventId(c.env.SERVER_NAME);
@@ -1133,7 +1157,13 @@ app.put('/_matrix/client/v3/rooms/:roomId/send/:eventType/:txnId', requireAuth()
     prev_events: prevEvents,
   };
 
-  await storeEvent(c.env.DB, event);
+  try {
+    await storeEvent(c.env.DB, event);
+    await storeTransaction(c.env.DB, userId, txnId, eventId, { event_id: eventId });
+  } catch (err) {
+    await releaseTransaction(c.env.DB, userId, txnId);
+    throw err;
+  }
 
   // Notify all room members that a new message was sent (wakes up long-polling syncs)
   await notifyUsersOfEvent(c.env, roomId, eventId, eventType);
@@ -1512,6 +1542,11 @@ app.put('/_matrix/client/v3/rooms/:roomId/redact/:eventId/:txnId', requireAuth()
   const targetEventId = c.req.param('eventId');
   const txnId = c.req.param('txnId');
 
+  const completed = await getCompletedTransaction(c.env.DB, userId, txnId);
+  if (completed) {
+    return c.json(transactionResponseBody(completed));
+  }
+
   // Check membership
   const membership = await getMembership(c.env.DB, roomId, userId);
   if (!membership || membership.membership !== 'join') {
@@ -1540,6 +1575,18 @@ app.put('/_matrix/client/v3/rooms/:roomId/redact/:eventId/:txnId', requireAuth()
     body = await c.req.json();
   } catch {
     // Body is optional for redaction
+  }
+
+  const acquired = await acquireTransaction(c.env.DB, userId, txnId);
+  switch (acquired.status) {
+    case 'replay':
+      return c.json(transactionResponseBody(acquired.result));
+    case 'claimed':
+      break;
+    default: {
+      const _exhaustive: never = acquired;
+      throw new Error(`Unhandled transaction acquire status: ${JSON.stringify(_exhaustive)}`);
+    }
   }
 
   // Create redaction event
@@ -1576,12 +1623,19 @@ app.put('/_matrix/client/v3/rooms/:roomId/redact/:eventId/:txnId', requireAuth()
     prev_events: prevEvents,
   };
 
-  await storeEvent(c.env.DB, event);
+  try {
+    await storeEvent(c.env.DB, event);
 
-  // Mark the original event as redacted
-  await c.env.DB.prepare(`
-    UPDATE events SET redacted_because = ? WHERE event_id = ?
-  `).bind(eventId, targetEventId).run();
+    // Mark the original event as redacted
+    await c.env.DB.prepare(`
+      UPDATE events SET redacted_because = ? WHERE event_id = ?
+    `).bind(eventId, targetEventId).run();
+
+    await storeTransaction(c.env.DB, userId, txnId, eventId, { event_id: eventId });
+  } catch (err) {
+    await releaseTransaction(c.env.DB, userId, txnId);
+    throw err;
+  }
 
   // Notify room members about the redaction
   await notifyUsersOfEvent(c.env, roomId, eventId, 'm.room.redaction');
