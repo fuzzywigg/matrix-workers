@@ -19,6 +19,29 @@ export interface TransactionResult {
 }
 
 /**
+ * Namespace room send transaction IDs so they cannot collide with
+ * `/sendToDevice` rows that store the raw client txnId.
+ */
+export function roomSendTransactionId(
+  roomId: string,
+  eventType: string,
+  txnId: string
+): string {
+  return `room.send:${roomId}:${eventType}:${txnId}`;
+}
+
+/**
+ * Namespace room redaction transaction IDs separately from send and to-device.
+ */
+export function roomRedactTransactionId(
+  roomId: string,
+  targetEventId: string,
+  txnId: string
+): string {
+  return `room.redact:${roomId}:${targetEventId}:${txnId}`;
+}
+
+/**
  * Check if a transaction has already been processed
  * Returns the cached result if found, null otherwise
  */
@@ -67,6 +90,116 @@ export async function storeTransaction(
     eventId || null,
     response ? JSON.stringify(response) : null
   ).run();
+}
+
+const TRANSACTION_WAIT_TIMEOUT_MS = 5_000;
+const TRANSACTION_WAIT_POLL_MS = 10;
+
+function isCompletedTransaction(txn: TransactionResult | null): txn is TransactionResult {
+  return !!txn && (txn.eventId !== undefined || txn.response !== undefined);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Return a completed transaction result, ignoring in-flight claims.
+ */
+export async function getCompletedTransaction(
+  db: D1Database,
+  userId: string,
+  txnId: string
+): Promise<TransactionResult | null> {
+  const existing = await getTransaction(db, userId, txnId);
+  return isCompletedTransaction(existing) ? existing : null;
+}
+
+/**
+ * Atomically reserve a transaction ID. Returns true when this caller won
+ * the insert; false when another request already holds or completed it.
+ */
+export async function claimTransaction(
+  db: D1Database,
+  userId: string,
+  txnId: string
+): Promise<boolean> {
+  const result = await db.prepare(`
+    INSERT INTO transaction_ids (user_id, txn_id, event_id, response)
+    VALUES (?, ?, NULL, NULL)
+    ON CONFLICT (user_id, txn_id) DO NOTHING
+  `).bind(userId, txnId).run();
+
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Drop an in-flight claim so a failed request can be retried.
+ */
+export async function releaseTransaction(
+  db: D1Database,
+  userId: string,
+  txnId: string
+): Promise<void> {
+  await db.prepare(`
+    DELETE FROM transaction_ids
+    WHERE user_id = ? AND txn_id = ? AND event_id IS NULL AND response IS NULL
+  `).bind(userId, txnId).run();
+}
+
+/**
+ * Build the Client-Server response body for a stored transaction.
+ */
+export function transactionResponseBody(txn: TransactionResult): Record<string, unknown> {
+  if (txn.response && typeof txn.response === 'object') {
+    return txn.response as Record<string, unknown>;
+  }
+  if (txn.eventId) {
+    return { event_id: txn.eventId };
+  }
+  return {};
+}
+
+export type AcquiredTransaction =
+  | { status: 'claimed' }
+  | { status: 'replay'; result: TransactionResult };
+
+/**
+ * Claim a transaction ID or wait for the in-flight winner to finish.
+ * Concurrent duplicate txnIds collapse to a single claimed writer.
+ */
+export async function acquireTransaction(
+  db: D1Database,
+  userId: string,
+  txnId: string,
+  timeoutMs: number = TRANSACTION_WAIT_TIMEOUT_MS
+): Promise<AcquiredTransaction> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() <= deadline) {
+    const completed = await getCompletedTransaction(db, userId, txnId);
+    if (completed) {
+      return { status: 'replay', result: completed };
+    }
+
+    const claimed = await claimTransaction(db, userId, txnId);
+    if (claimed) {
+      return { status: 'claimed' };
+    }
+
+    const existing = await getTransaction(db, userId, txnId);
+    if (isCompletedTransaction(existing)) {
+      return { status: 'replay', result: existing };
+    }
+    if (!existing) {
+      // Winner released the claim after a failure; retry.
+      continue;
+    }
+
+    await sleep(TRANSACTION_WAIT_POLL_MS);
+  }
+
+  throw new Error(`Timed out waiting for transaction ${txnId}`);
 }
 
 /**

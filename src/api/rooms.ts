@@ -28,6 +28,15 @@ import {
   notifyUsersOfEvent,
   validateEventSize,
 } from '../services/database';
+import {
+  acquireTransaction,
+  getCompletedTransaction,
+  releaseTransaction,
+  roomRedactTransactionId,
+  roomSendTransactionId,
+  storeTransaction,
+  transactionResponseBody,
+} from '../services/transactions';
 import type { JoinResult } from '../workflows';
 
 const app = new Hono<AppEnv>();
@@ -1094,6 +1103,12 @@ app.put('/_matrix/client/v3/rooms/:roomId/send/:eventType/:txnId', requireAuth()
   const eventType = c.req.param('eventType');
   const txnId = c.req.param('txnId');
 
+  const txnKey = roomSendTransactionId(roomId, eventType, txnId);
+  const completed = await getCompletedTransaction(c.env.DB, userId, txnKey);
+  if (completed) {
+    return c.json(transactionResponseBody(completed));
+  }
+
   // Check membership
   const membership = await getMembership(c.env.DB, roomId, userId);
   if (!membership || membership.membership !== 'join') {
@@ -1107,33 +1122,59 @@ app.put('/_matrix/client/v3/rooms/:roomId/send/:eventType/:txnId', requireAuth()
     return Errors.badJson().toResponse();
   }
 
-  const eventId = await generateEventId(c.env.SERVER_NAME);
+  const acquired = await acquireTransaction(c.env.DB, userId, txnKey);
+  switch (acquired.status) {
+    case 'replay':
+      return c.json(transactionResponseBody(acquired.result));
+    case 'claimed':
+      break;
+    default: {
+      const _exhaustive: never = acquired;
+      throw new Error(`Unhandled transaction acquire status: ${JSON.stringify(_exhaustive)}`);
+    }
+  }
 
-  const createEvent = await getStateEvent(c.env.DB, roomId, 'm.room.create');
-  const powerLevelsEvent = await getStateEvent(c.env.DB, roomId, 'm.room.power_levels');
+  let eventStored = false;
+  let eventId: string;
+  let event: PDU;
+  try {
+    eventId = await generateEventId(c.env.SERVER_NAME);
 
-  const authEvents: string[] = [];
-  if (createEvent) authEvents.push(createEvent.event_id);
-  if (powerLevelsEvent) authEvents.push(powerLevelsEvent.event_id);
-  if (membership) authEvents.push(membership.eventId);
+    const createEvent = await getStateEvent(c.env.DB, roomId, 'm.room.create');
+    const powerLevelsEvent = await getStateEvent(c.env.DB, roomId, 'm.room.power_levels');
 
-  const { events: latestEvents } = await getRoomEvents(c.env.DB, roomId, undefined, 1);
-  const prevEvents = latestEvents.map(e => e.event_id);
+    const authEvents: string[] = [];
+    if (createEvent) authEvents.push(createEvent.event_id);
+    if (powerLevelsEvent) authEvents.push(powerLevelsEvent.event_id);
+    if (membership) authEvents.push(membership.eventId);
 
-  const event: PDU = {
-    event_id: eventId,
-    room_id: roomId,
-    sender: userId,
-    type: eventType,
-    content,
-    origin_server_ts: Date.now(),
-    unsigned: { transaction_id: txnId },
-    depth: (latestEvents[0]?.depth ?? 0) + 1,
-    auth_events: authEvents,
-    prev_events: prevEvents,
-  };
+    const { events: latestEvents } = await getRoomEvents(c.env.DB, roomId, undefined, 1);
+    const prevEvents = latestEvents.map(e => e.event_id);
 
-  await storeEvent(c.env.DB, event);
+    event = {
+      event_id: eventId,
+      room_id: roomId,
+      sender: userId,
+      type: eventType,
+      content,
+      origin_server_ts: Date.now(),
+      unsigned: { transaction_id: txnId },
+      depth: (latestEvents[0]?.depth ?? 0) + 1,
+      auth_events: authEvents,
+      prev_events: prevEvents,
+    };
+
+    await storeEvent(c.env.DB, event);
+    eventStored = true;
+    await storeTransaction(c.env.DB, userId, txnKey, eventId, { event_id: eventId });
+  } catch (err) {
+    // Keep the claim if the timeline event already exists so a retry cannot
+    // allocate a second event_id for the same txnId.
+    if (!eventStored) {
+      await releaseTransaction(c.env.DB, userId, txnKey);
+    }
+    throw err;
+  }
 
   // Notify all room members that a new message was sent (wakes up long-polling syncs)
   await notifyUsersOfEvent(c.env, roomId, eventId, eventType);
@@ -1512,6 +1553,12 @@ app.put('/_matrix/client/v3/rooms/:roomId/redact/:eventId/:txnId', requireAuth()
   const targetEventId = c.req.param('eventId');
   const txnId = c.req.param('txnId');
 
+  const txnKey = roomRedactTransactionId(roomId, targetEventId, txnId);
+  const completed = await getCompletedTransaction(c.env.DB, userId, txnKey);
+  if (completed) {
+    return c.json(transactionResponseBody(completed));
+  }
+
   // Check membership
   const membership = await getMembership(c.env.DB, roomId, userId);
   if (!membership || membership.membership !== 'join') {
@@ -1542,46 +1589,70 @@ app.put('/_matrix/client/v3/rooms/:roomId/redact/:eventId/:txnId', requireAuth()
     // Body is optional for redaction
   }
 
-  // Create redaction event
-  const eventId = await generateEventId(c.env.SERVER_NAME);
-
-  const createEvent = await getStateEvent(c.env.DB, roomId, 'm.room.create');
-
-  const authEvents: string[] = [];
-  if (createEvent) authEvents.push(createEvent.event_id);
-  if (powerLevelsEvent) authEvents.push(powerLevelsEvent.event_id);
-  if (membership) authEvents.push(membership.eventId);
-
-  const { events: latestEvents } = await getRoomEvents(c.env.DB, roomId, undefined, 1);
-  const prevEvents = latestEvents.map(e => e.event_id);
-
-  const redactionContent: any = {
-    redacts: targetEventId,
-  };
-  if (body.reason) {
-    redactionContent.reason = body.reason;
+  const acquired = await acquireTransaction(c.env.DB, userId, txnKey);
+  switch (acquired.status) {
+    case 'replay':
+      return c.json(transactionResponseBody(acquired.result));
+    case 'claimed':
+      break;
+    default: {
+      const _exhaustive: never = acquired;
+      throw new Error(`Unhandled transaction acquire status: ${JSON.stringify(_exhaustive)}`);
+    }
   }
 
-  const event: PDU = {
-    event_id: eventId,
-    room_id: roomId,
-    sender: userId,
-    type: 'm.room.redaction',
-    content: redactionContent,
-    redacts: targetEventId,
-    origin_server_ts: Date.now(),
-    unsigned: { transaction_id: txnId },
-    depth: (latestEvents[0]?.depth ?? 0) + 1,
-    auth_events: authEvents,
-    prev_events: prevEvents,
-  };
+  let eventStored = false;
+  let eventId: string;
+  try {
+    // Create redaction event
+    eventId = await generateEventId(c.env.SERVER_NAME);
 
-  await storeEvent(c.env.DB, event);
+    const createEvent = await getStateEvent(c.env.DB, roomId, 'm.room.create');
 
-  // Mark the original event as redacted
-  await c.env.DB.prepare(`
-    UPDATE events SET redacted_because = ? WHERE event_id = ?
-  `).bind(eventId, targetEventId).run();
+    const authEvents: string[] = [];
+    if (createEvent) authEvents.push(createEvent.event_id);
+    if (powerLevelsEvent) authEvents.push(powerLevelsEvent.event_id);
+    if (membership) authEvents.push(membership.eventId);
+
+    const { events: latestEvents } = await getRoomEvents(c.env.DB, roomId, undefined, 1);
+    const prevEvents = latestEvents.map(e => e.event_id);
+
+    const redactionContent: any = {
+      redacts: targetEventId,
+    };
+    if (body.reason) {
+      redactionContent.reason = body.reason;
+    }
+
+    const event: PDU = {
+      event_id: eventId,
+      room_id: roomId,
+      sender: userId,
+      type: 'm.room.redaction',
+      content: redactionContent,
+      redacts: targetEventId,
+      origin_server_ts: Date.now(),
+      unsigned: { transaction_id: txnId },
+      depth: (latestEvents[0]?.depth ?? 0) + 1,
+      auth_events: authEvents,
+      prev_events: prevEvents,
+    };
+
+    await storeEvent(c.env.DB, event);
+    eventStored = true;
+
+    // Mark the original event as redacted
+    await c.env.DB.prepare(`
+      UPDATE events SET redacted_because = ? WHERE event_id = ?
+    `).bind(eventId, targetEventId).run();
+
+    await storeTransaction(c.env.DB, userId, txnKey, eventId, { event_id: eventId });
+  } catch (err) {
+    if (!eventStored) {
+      await releaseTransaction(c.env.DB, userId, txnKey);
+    }
+    throw err;
+  }
 
   // Notify room members about the redaction
   await notifyUsersOfEvent(c.env, roomId, eventId, 'm.room.redaction');
